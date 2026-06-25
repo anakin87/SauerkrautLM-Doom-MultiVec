@@ -136,7 +136,13 @@ class AsciiConverter:
         # Invert: near objects are bright (high char density), far are dark (sparse)
         max_depth = depth_resized.max()
         if max_depth > 0:
-            inverted = 255 - (depth_resized * 255 / max_depth).astype(np.uint8)
+            # `depth_resized` is uint8, so `depth_resized * 255` would be evaluated
+            # in uint8 and overflow mod 256 (e.g. 50 -> 206, 255 -> 1). After
+            # `/ max_depth` and the uint8 floor every cell collapsed to 0, leaving
+            # `inverted` a flat 255 -> the brightness channel became a constant '@'.
+            # Cast to float BEFORE the multiply so normalization runs in float and
+            # yields a real [0, 255] gradient, floored back to uint8 only at the end.
+            inverted = 255 - (depth_resized.astype(np.float32) * 255 / max_depth).astype(np.uint8)
         else:
             inverted = np.zeros_like(depth_resized)
         return inverted

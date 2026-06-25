@@ -144,6 +144,13 @@ def main():
 
                 screen = state.screen_buffer
                 depth = state.depth_buffer
+                # Labels buffer + label objects drive the entity overlay (E/H/W/...).
+                # The buffers are enabled in setup (set_labels_buffer_enabled above);
+                # without forwarding BOTH the per-pixel id map AND the id->name list
+                # to convert_with_depth, entity_map stays None and the overlay is
+                # never written, leaving the text channel entity-less.
+                labels_buffer = state.labels_buffer
+                labels = state.labels
 
                 # Advance (human plays in spectator mode)
                 game.advance_action(args.frame_skip)
@@ -157,7 +164,8 @@ def main():
                 # ASCII + depth
                 if depth is not None:
                     ascii_text, depth_bins_list = converter.convert_with_depth(
-                        gray, depth.astype(np.float32), num_bins=args.depth_bins
+                        gray, depth.astype(np.float32), num_bins=args.depth_bins,
+                        labels_buffer=labels_buffer, labels=labels
                     )
                 else:
                     ascii_text = converter.convert_simple(gray)

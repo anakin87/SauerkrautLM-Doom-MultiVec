@@ -33,9 +33,17 @@ ENTITY_CHARS = {
     7: 'X',    # explosion/projectile
 }
 
-# VizDoom label name to entity category mapping
+# VizDoom label name to entity category mapping.
+#
+# NOTE: 'DoomPlayer' is intentionally NOT mapped to enemy. In the single-player
+# VizDoom scenarios we use (e.g. defend_the_center), the only DoomPlayer label is
+# the agent's OWN body/viewmodel, which sits at a fixed screen position every
+# frame. Mapping it to 'E' stamped a constant enemy marker on the player itself
+# -- pure noise that carried no frame-to-frame signal. 'MarineChainsawVzd'
+# (a primary defend_the_center enemy) was MISSING and is now included, so real
+# enemies finally get the 'E' overlay.
 LABEL_TO_ENTITY = {
-    'DoomPlayer': 1, 'Zombieman': 1, 'ShotgunGuy': 1, 'ChaingunGuy': 1,
+    'MarineChainsawVzd': 1, 'Zombieman': 1, 'ShotgunGuy': 1, 'ChaingunGuy': 1,
     'DoomImp': 1, 'Demon': 1, 'Spectre': 1, 'LostSoul': 1,
     'Cacodemon': 1, 'BaronOfHell': 1, 'HellKnight': 1, 'Cyberdemon': 1,
     'Revenant': 1, 'Arachnotron': 1, 'PainElemental': 1, 'Archvile': 1,
