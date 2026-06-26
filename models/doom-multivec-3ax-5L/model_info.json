@@ -1,0 +1,48 @@
+{
+  "model_type": "DOOM-MultiVec-Hash-3Ax",
+  "description": "ModernBERT+Hash encoder for 3-axis MultiDiscrete classifier (turn x shoot x forward)",
+  "head_architecture": {
+    "turn": {
+      "out_dim": 3,
+      "names": [
+        "turn_left",
+        "turn_none",
+        "turn_right"
+      ]
+    },
+    "shoot": {
+      "out_dim": 2,
+      "names": [
+        "no_shoot",
+        "shoot"
+      ]
+    },
+    "forward": {
+      "out_dim": 2,
+      "names": [
+        "no_fwd",
+        "fwd"
+      ]
+    }
+  },
+  "parameters": {
+    "total_raw": 1318656,
+    "embeddings_raw": 6656,
+    "transformer_raw": 1312000
+  },
+  "architecture": {
+    "hidden_size": 128,
+    "num_layers": 5,
+    "num_attention_heads": 4,
+    "intermediate_size": 512,
+    "hash_projections": 16,
+    "max_position_embeddings": 1536,
+    "local_attention": 128,
+    "global_attn_every_n_layers": 3
+  },
+  "tokenizer": {
+    "type": "char-level ASCII",
+    "vocab_size": 75,
+    "model_max_length": 1200
+  }
+}
