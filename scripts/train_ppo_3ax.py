@@ -78,21 +78,6 @@ def write_manifest(args, snapshots):
         json.dump(manifest, f, indent=2)
 
 
-def collect_episode_returns(infos, ret_window):
-    """Pull finished-episode returns out of the vec-env info for the progress
-    print (diagnostic only — the PPO math uses rewards_buf/dones_buf). Handles the
-    gymnasium dict-of-arrays form defensively."""
-    if not isinstance(infos, dict):
-        return
-    if "episode" in infos and isinstance(infos["episode"], dict):
-        ep = infos["episode"]
-        rs = np.atleast_1d(ep.get("r", []))
-        mask = np.atleast_1d(infos.get("_episode", np.ones(len(rs), dtype=bool)))
-        for m, r in zip(mask, rs):
-            if m and not np.isnan(r):
-                ret_window.append(float(r))
-
-
 def pre_ppo_eval(policy, device, base_model, episodes, seed_base):
     """Single-env argmax + sampled sanity check on the SFT-init policy."""
     env = DefendCenterMultiVec3AxEnv(model_path=base_model)
@@ -218,7 +203,8 @@ def main():
     train_start = time.time()
     global_step = 0
     iteration = 0
-    ret_window = deque(maxlen=50)
+    ret_window = deque(maxlen=50)       # finished-episode returns (reward-sum ≈ frags − 1 death)
+    ep_ret_acc = np.zeros(args.num_envs, dtype=np.float64)  # running per-env return
     snapshots = []
 
     while True:
@@ -249,10 +235,14 @@ def main():
             rewards_buf[step] = torch.from_numpy(reward).float().to(device)
             next_obs = torch.from_numpy(np.asarray(next_obs_np)).long().to(device)
             next_done = torch.from_numpy(done.astype(np.float32)).to(device)
-            try:
-                collect_episode_returns(infos, ret_window)
-            except Exception:
-                pass
+            # Accumulate per-env returns; on episode end push to the window and reset.
+            # (SAME_STEP autoreset: reward here is the terminal reward, obs is already
+            # the reset obs — so the accumulator is exact.)
+            ep_ret_acc += reward
+            for j in range(args.num_envs):
+                if done[j]:
+                    ret_window.append(float(ep_ret_acc[j]))
+                    ep_ret_acc[j] = 0.0
 
         # --- GAE ---
         with torch.no_grad(), amp_ctx(device, args.bf16):

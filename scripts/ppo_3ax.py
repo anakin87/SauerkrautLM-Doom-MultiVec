@@ -182,11 +182,12 @@ class DefendCenterMultiVec3AxEnv(gym.Env):
 
 
 def make_env_3ax(model_path):
-    """Thunk for gymnasium.vector.AsyncVectorEnv (PPO rollout collection)."""
+    """Thunk for gymnasium.vector.AsyncVectorEnv (PPO rollout collection). No
+    RecordEpisodeStatistics wrapper — the trainer accumulates episode returns
+    itself from the per-step reward/done, which is robust across gymnasium
+    versions and autoreset modes."""
     def _thunk():
-        env = DefendCenterMultiVec3AxEnv(model_path=model_path)
-        env = gym.wrappers.RecordEpisodeStatistics(env)
-        return env
+        return DefendCenterMultiVec3AxEnv(model_path=model_path)
     return _thunk
 
 
