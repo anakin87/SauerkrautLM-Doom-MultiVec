@@ -14,7 +14,7 @@
   "classifier_pooling": "cls",
   "cls_token_id": 2,
   "decoder_bias": true,
-  "depth_bins": 16,
+  "depth_bins": 0,
   "deterministic_flash_attn": false,
   "dtype": "float32",
   "embedding_dropout": 0.0,

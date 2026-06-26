@@ -26,8 +26,8 @@
     }
   },
   "parameters": {
-    "total_raw": 1318656,
-    "embeddings_raw": 6656,
+    "total_raw": 1316480,
+    "embeddings_raw": 4480,
     "transformer_raw": 1312000
   },
   "architecture": {

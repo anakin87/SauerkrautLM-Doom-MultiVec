@@ -216,9 +216,12 @@ def main():
     )
     config.hash_projections = args.hash_projections
 
-    # Depth embeddings (16 bins, paper recipe). Without this, ModernBertHashModel
-    # builds depth_embedding=None and silently drops depth_ids at forward.
-    config.depth_bins = 16
+    # Depth DISABLED (vision-only). depth_bins=0 -> ModernBertHashModel builds
+    # depth_embedding=None and ignores any depth_ids at forward. The dataset
+    # (record_oracle.py) carries no depth_ids channel either: depth is privileged
+    # scene geometry a screen-only agent wouldn't have, so it's excluded as a
+    # "cheat". Set back to 16 to restore the paper's depth recipe.
+    config.depth_bins = 0
 
     config.auto_map = {
         "AutoModel": "modeling_doom_hash.ModernBertHashModel",
