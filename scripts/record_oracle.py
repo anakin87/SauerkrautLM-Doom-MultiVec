@@ -3,7 +3,7 @@ Generate a DOOM demonstration dataset from a scripted oracle (no human play).
 
 Runs headless in Mode.PLAYER, so there's no window to focus and nothing to play
 by hand — the oracle acts, we record (obs, action) in the same plain-label format
-as record_human.py (turn/shoot/forward + tokenized ASCII) that the 3-axis BC
+as record_human.py (turn/shoot/forward + tokenized ASCII) that the 3-axis SFT
 trainer consumes directly.
 
 The oracle is a scripted near-optimal defend_the_center bot. It reads VizDoom's
