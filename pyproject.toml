@@ -10,8 +10,8 @@ requires-python = ">=3.10"
 dependencies = [
     "torch",
     "transformers",
-    "sentence-transformers",
-    "pylate",
+    # "sentence-transformers",
+    # "pylate",
     "numpy",
     "Pillow",
     "datasets",
@@ -20,12 +20,12 @@ dependencies = [
 [project.optional-dependencies]
 dev = [
     "vizdoom",
-    "wandb",
-    "onnx",
-    "onnxruntime",
-    "pytest",
-    "mkdocs-material",
-    "mkdocstrings[python]",
+    # "wandb",
+    # "onnx",
+    # "onnxruntime",
+    # "pytest",
+    # "mkdocs-material",
+    # "mkdocstrings[python]",
 ]
 raspi = [
     "onnxruntime",
