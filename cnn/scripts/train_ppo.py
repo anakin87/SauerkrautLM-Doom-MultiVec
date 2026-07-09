@@ -125,6 +125,15 @@ def main():
     p.add_argument("--max-grad-norm", type=float, default=0.5)
     p.add_argument("--target-kl", type=float, default=0.05)
     p.add_argument("--norm-adv", action="store_true", default=True)
+    # Reward shaping (training only; 0.0 = off). Per-point penalty for losing AMMO2
+    # (≈ per shot fired) / HEALTH across a step. Decision metric stays argmax frags.
+    p.add_argument("--shape-ammo", type=float, default=0.0,
+                   help="Penalty per AMMO2 point lost per step (≈ per shot). 0 = off.")
+    p.add_argument("--shape-health", type=float, default=0.0,
+                   help="Penalty per HEALTH point lost per step. 0 = off.")
+    p.add_argument("--shape-miss", type=float, default=0.0,
+                   help="Penalty per WASTED bullet (fired but no HITCOUNT increase) per step. "
+                        "Miss-only variant of --shape-ammo; productive shots are free. 0 = off.")
 
     p.add_argument("--time-budget-s", type=int, default=5400)
     p.add_argument("--max-iterations", type=int, default=10_000)
@@ -174,9 +183,15 @@ def main():
         print(fmt_summary("argmax ", argmax_m))
         print(fmt_summary("sampled", sampled_m))
 
-    print(f"\n=== Phase 3: Spawning {args.num_envs} VizDoom envs ===")
+    shaping_desc = (f"  reward shaping: ammo={args.shape_ammo} miss={args.shape_miss} "
+                    f"health={args.shape_health}"
+                    if (args.shape_ammo or args.shape_health or args.shape_miss)
+                    else "  reward shaping: off")
+    print(f"\n=== Phase 3: Spawning {args.num_envs} VizDoom envs ===\n{shaping_desc}")
     envs = gym.vector.AsyncVectorEnv(
-        [make_env() for _ in range(args.num_envs)],
+        [make_env(shape_ammo=args.shape_ammo, shape_health=args.shape_health,
+                  shape_miss=args.shape_miss)
+         for _ in range(args.num_envs)],
         context="spawn",
         autoreset_mode=AutoresetMode.SAME_STEP,
     )

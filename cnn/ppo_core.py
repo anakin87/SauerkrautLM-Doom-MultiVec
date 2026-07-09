@@ -196,7 +196,8 @@ class DefendCenterConvStemEnv(gym.Env):
 
     metadata = {"render_modes": []}
 
-    def __init__(self, scenario="defend_the_center", episode_timeout=EPISODE_TIMEOUT):
+    def __init__(self, scenario="defend_the_center", episode_timeout=EPISODE_TIMEOUT,
+                 shape_ammo=0.0, shape_health=0.0, shape_miss=0.0):
         super().__init__()
         self._scenario = scenario
         self._episode_timeout = episode_timeout
@@ -205,6 +206,20 @@ class DefendCenterConvStemEnv(gym.Env):
         self._act_hist = deque(maxlen=N_PREV)
         import vizdoom
         self._vzd = vizdoom
+
+        # Optional reward shaping (training only): per-point penalty for losing AMMO2
+        # (≈ per shot) / HEALTH across a step. Both default 0.0 → shaping fully off and
+        # the env is byte-identical to the unshaped one (guarded by `_shaping_on`), so
+        # eval/select paths (which never pass these) are unaffected. Frags (KILLCOUNT)
+        # stay the decision metric regardless — shaping only reshapes the train signal.
+        self._shape_ammo = float(shape_ammo)      # penalty per ammo lost (any-shot)
+        self._shape_health = float(shape_health)  # penalty per health lost
+        self._shape_miss = float(shape_miss)      # penalty per WASTED bullet (fired, no hit)
+        self._shaping_on = (self._shape_ammo != 0.0) or (self._shape_health != 0.0) \
+            or (self._shape_miss != 0.0)
+        self._last_ammo = None
+        self._last_health = None
+        self._last_hits = None
 
         self.observation_space = gym.spaces.Box(
             low=0, high=255, shape=(OBS_LEN,), dtype=np.uint8)
@@ -222,8 +237,61 @@ class DefendCenterConvStemEnv(gym.Env):
     def _obs(self):
         return pack_obs(stack_channels(self._frame_buf), self._prev_list())
 
+    def _push_frame(self, frame):
+        # Keep the buffer at exactly N_FRAMES. If it is short (fresh, or emptied by a
+        # None-state reset), fill it by repeating this frame — the same "repeat the
+        # first frame at episode start" rule reset uses. Guarantees stack_channels()
+        # always sees N_FRAMES, so pack_obs never gets a short (48000,) stack where it
+        # expects the full (144000,) 9-channel one.
+        if len(self._frame_buf) < N_FRAMES:
+            self._frame_buf.clear()
+            for _ in range(N_FRAMES):
+                self._frame_buf.append(frame)
+        else:
+            self._frame_buf.append(frame)
+
     def _terminal_obs(self):
         return np.zeros(OBS_LEN, dtype=np.uint8)
+
+    def _read_shaping_vars(self):
+        """Current (AMMO2, HEALTH, HITCOUNT) via get_game_variable; Nones if unreadable."""
+        try:
+            gv, V = self._game.get_game_variable, self._vzd.GameVariable
+            return (float(gv(V.AMMO2)), float(gv(V.HEALTH)), float(gv(V.HITCOUNT)))
+        except Exception:
+            return (None, None, None)
+
+    def _shaping_reward(self):
+        """Negative penalty summed over enabled terms, for what changed since last step:
+          --shape-ammo   : coef * ammo_lost                       (any-shot: taxes every shot)
+          --shape-miss   : coef * wasted, wasted = ammo_lost - hits_landed  (miss-only: taxes
+                           only bullets that didn't connect; productive shots are free)
+          --shape-health : coef * health_lost
+        Called only when `_shaping_on`. HITCOUNT increments once per shot that lands (verified
+        in this WAD); if it ever stalls, `wasted` degrades to ammo_lost (= any-shot)."""
+        ammo, health, hits = self._read_shaping_vars()
+        pen = 0.0
+        if self._last_ammo is not None and ammo is not None:
+            d_ammo = self._last_ammo - ammo        # >0 = ammo spent this step (≈ shots fired)
+            d_hits = (hits - self._last_hits) if (self._last_hits is not None
+                                                  and hits is not None) else 0.0
+            if self._shape_ammo and d_ammo > 0:
+                pen += self._shape_ammo * d_ammo
+            if self._shape_miss:
+                wasted = d_ammo - max(0.0, d_hits)  # bullets fired that didn't connect
+                if wasted > 0:
+                    pen += self._shape_miss * wasted
+        if self._last_health is not None and health is not None:
+            d_health = self._last_health - health  # >0 = health lost this step
+            if self._shape_health and d_health > 0:
+                pen += self._shape_health * d_health
+        if ammo is not None:
+            self._last_ammo = ammo
+        if health is not None:
+            self._last_health = health
+        if hits is not None:
+            self._last_hits = hits
+        return -pen
 
     def _episode_info(self):
         info = {}
@@ -249,14 +317,14 @@ class DefendCenterConvStemEnv(gym.Env):
             self._game.set_seed(int(seed) % (2 ** 31 - 1))
         self._game.new_episode()
         self._act_hist.clear()
+        if self._shaping_on:                     # baseline for step-0 delta (26 ammo / 100 hp / 0 hits)
+            self._last_ammo, self._last_health, self._last_hits = self._read_shaping_vars()
         state = self._game.get_state()
         if state is None:
             self._frame_buf.clear()
             return self._terminal_obs(), {}
-        frame = screen_to_frame(state.screen_buffer)
-        self._frame_buf.clear()
-        for _ in range(N_FRAMES):                # repeat first frame (no start-motion)
-            self._frame_buf.append(frame)
+        self._frame_buf.clear()                  # fresh episode: no carry-over frames
+        self._push_frame(screen_to_frame(state.screen_buffer))   # -> N_FRAMES copies
         return self._obs(), {}
 
     def step(self, action):
@@ -264,13 +332,15 @@ class DefendCenterConvStemEnv(gym.Env):
         # Buttons: [ATTACK, MOVE_FORWARD, TURN_LEFT, TURN_RIGHT] (setup_game order)
         buttons = [shoot_a == 1, fwd_a == 1, turn_a == 0, turn_a == 2]
         reward = float(self._game.make_action(buttons, FRAME_SKIP))
+        if self._shaping_on:
+            reward += self._shaping_reward()
         self._act_hist.append(combine_action(turn_a, shoot_a, fwd_a))
         if self._game.is_episode_finished():
             return self._terminal_obs(), reward, True, False, self._episode_info()
         state = self._game.get_state()
         if state is None:
             return self._terminal_obs(), reward, True, False, self._episode_info()
-        self._frame_buf.append(screen_to_frame(state.screen_buffer))
+        self._push_frame(screen_to_frame(state.screen_buffer))
         return self._obs(), reward, False, False, {}
 
     def close(self):
@@ -282,10 +352,11 @@ class DefendCenterConvStemEnv(gym.Env):
             self._game = None
 
 
-def make_env(scenario="defend_the_center"):
+def make_env(scenario="defend_the_center", shape_ammo=0.0, shape_health=0.0, shape_miss=0.0):
     """Thunk for gymnasium.vector.AsyncVectorEnv (PPO rollout collection)."""
     def _thunk():
-        return DefendCenterConvStemEnv(scenario=scenario)
+        return DefendCenterConvStemEnv(scenario=scenario, shape_ammo=shape_ammo,
+                                       shape_health=shape_health, shape_miss=shape_miss)
     return _thunk
 
 
